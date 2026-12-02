@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#111417">
+<title>AESCraft</title>
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-role="none">
+
+<!-- Login -->
+<div id="login-view" class="login-view" hidden>
+  <form id="login-form" class="login-card" autocomplete="on" novalidate>
+    <img src="logo.png" alt="AESCraft" class="login-logo" width="200" height="200">
+    <p id="login-status" class="login-status muted"></p>
+    <label class="field">
+      <span>Username</span>
+      <input type="text" id="login-user" name="username" autocomplete="username" maxlength="16" spellcheck="false" autocapitalize="off" required>
+    </label>
+    <label class="field">
+      <span>Password</span>
+      <input type="password" id="login-password" name="password" autocomplete="current-password" required>
+    </label>
+    <div id="create-extra" hidden>
+      <p id="create-note" class="create-note"></p>
+      <label class="field">
+        <span>Type the password again</span>
+        <input type="password" id="login-confirm" autocomplete="new-password">
+      </label>
+      <label class="field" id="setup-field" hidden>
+        <span>Setup code (in SETUP-CODE.txt on the server PC)</span>
+        <input type="text" id="login-setup" autocomplete="off" spellcheck="false" autocapitalize="off">
+      </label>
+    </div>
+    <button type="submit" class="btn primary wide" id="login-btn">Log in</button>
+    <p id="login-error" class="form-error" role="alert"></p>
+    <p class="muted small login-hint">New here? Pick a username and password and an account is made for you.</p>
+  </form>
+</div>
+
+<!-- App -->
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="brand">
+      <img src="logo.png" alt="" width="34" height="34">
+      <span class="brand-name">AESCraft</span>
+    </div>
+    <span id="state-pill" class="pill" data-state="stopped"><span class="dot"></span><span id="state-text">Offline</span></span>
+    <span id="conn-warn" class="conn-warn" hidden>Reconnecting...</span>
+    <div class="spacer"></div>
+    <div class="controls admin-only">
+      <button id="btn-start" class="btn primary" type="button">Start</button>
+      <button id="btn-restart" class="btn" type="button">Restart</button>
+      <button id="btn-stop" class="btn danger" type="button">Stop</button>
+      <button id="btn-kill" class="btn danger-outline" type="button" hidden>Force stop</button>
+    </div>
+    <button id="btn-account" class="btn ghost small account-btn" type="button"><span id="me-name"></span></button>
+  </header>
+
+  <div id="banners"></div>
+
+  <nav class="tabs admin-only" role="tablist">
+    <button class="tab" role="tab" data-tab="console">Console</button>
+    <button class="tab" role="tab" data-tab="chat">Chat</button>
+    <button class="tab" role="tab" data-tab="players">Players <span id="tab-player-count" class="count"></span></button>
+    <button class="tab" role="tab" data-tab="files">Files</button>
+    <button class="tab" role="tab" data-tab="backups">Backups</button>
+    <button class="tab" role="tab" data-tab="accounts">Accounts</button>
+    <button class="tab" role="tab" data-tab="settings">Settings</button>
+  </nav>
+
+  <main>
+    <!-- Console (admin) -->
+    <section id="tab-console" class="tab-panel" role="tabpanel" hidden>
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-label">Server</div>
+          <div class="stat-value" id="st-state">Stopped</div>
+          <div class="stat-sub" id="st-uptime">&nbsp;</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Players</div>
+          <div class="stat-value" id="st-players">0</div>
+          <div class="stat-sub" id="st-player-names">&nbsp;</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Server memory</div>
+          <div class="stat-value" id="st-ram">-</div>
+          <div class="bar"><div class="bar-fill" id="st-ram-bar"></div></div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">PC CPU</div>
+          <div class="stat-value" id="st-cpu">-</div>
+          <div class="bar"><div class="bar-fill" id="st-cpu-bar"></div></div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">PC memory</div>
+          <div class="stat-value" id="st-mem">-</div>
+          <div class="bar"><div class="bar-fill" id="st-mem-bar"></div></div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Disk free</div>
+          <div class="stat-value" id="st-disk">-</div>
+          <div class="stat-sub" id="st-version">&nbsp;</div>
+        </div>
+      </div>
+
+      <div class="console-card">
+        <div id="console-log" class="console" role="log" aria-live="off" tabindex="0"></div>
+        <button id="jump-bottom" class="jump-bottom" type="button" hidden>New lines below</button>
+        <div class="quick">
+          <button type="button" class="chip" data-cmd="time set day">Day</button>
+          <button type="button" class="chip" data-cmd="time set night">Night</button>
+          <button type="button" class="chip" data-cmd="weather clear">Clear weather</button>
+          <button type="button" class="chip" data-cmd="save-all">Save world</button>
+          <button type="button" class="chip" data-cmd="list">List players</button>
+          <button type="button" class="chip" data-cmd="plugins">Plugins</button>
+        </div>
+        <form id="cmd-form" class="cmd-form" autocomplete="off">
+          <span class="prompt">&gt;</span>
+          <input id="cmd" type="text" placeholder="Type a server command, e.g. say hello" spellcheck="false" autocapitalize="off" enterkeyhint="send">
+          <button type="submit" class="btn primary">Send</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Chat (everyone) -->
+    <section id="tab-chat" class="tab-panel" role="tabpanel" hidden>
+      <div class="chat-layout">
+        <aside class="card online-card">
+          <div class="server-head">
+            <img src="logo.png" alt="" width="56" height="56">
+            <div>
+              <div class="server-name">AESCraft</div>
+              <div id="pub-state" class="pub-state">Offline</div>
+            </div>
+          </div>
+          <div id="join-box" class="join-box" hidden>
+            <div class="muted small">Server address</div>
+            <div class="join-row"><code id="join-address"></code><button id="join-copy" class="btn tiny" type="button">Copy</button></div>
+          </div>
+          <h2 class="online-title">Online now <span id="pub-count" class="count"></span></h2>
+          <ul id="pub-players" class="name-list"></ul>
+        </aside>
+        <div class="card chat-card">
+          <div id="chat-log" class="chat-log" role="log" aria-live="polite"></div>
+          <button id="chat-jump" class="jump-bottom chat-jump" type="button" hidden>New messages</button>
+          <form id="chat-form" class="chat-form" autocomplete="off">
+            <input id="chat-input" type="text" maxlength="256" placeholder="Say something..." enterkeyhint="send">
+            <button type="submit" class="btn primary">Send</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- Players (admin) -->
+    <section id="tab-players" class="tab-panel" role="tabpanel" hidden>
+      <div class="grid-2">
+        <div class="card">
+          <h2>Online now</h2>
+          <p id="players-hint" class="muted small"></p>
+          <ul id="online-list" class="name-list"></ul>
+        </div>
+        <div class="card">
+          <h2>Whitelist</h2>
+          <p class="muted small">When the whitelist is on, only these players can join.</p>
+          <label class="switch-row">
+            <input type="checkbox" id="whitelist-toggle">
+            <span>Whitelist on</span>
+          </label>
+          <form id="whitelist-form" class="inline-form" autocomplete="off">
+            <input type="text" id="whitelist-name" placeholder="Minecraft name" maxlength="16" spellcheck="false" autocapitalize="off">
+            <button class="btn primary" type="submit">Add</button>
+          </form>
+          <ul id="whitelist-list" class="name-list"></ul>
+        </div>
+        <div class="card">
+          <h2>Operators</h2>
+          <p class="muted small">Ops can use every command in game.</p>
+          <form id="op-form" class="inline-form" autocomplete="off">
+            <input type="text" id="op-name" placeholder="Minecraft name" maxlength="16" spellcheck="false" autocapitalize="off">
+            <button class="btn primary" type="submit">Make op</button>
+          </form>
+          <ul id="ops-list" class="name-list"></ul>
+        </div>
+        <div class="card">
+          <h2>Banned</h2>
+          <ul id="banned-list" class="name-list"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Files (admin) -->
+    <section id="tab-files" class="tab-panel" role="tabpanel" hidden>
+      <div class="card files-card" id="files-drop">
+        <div class="files-toolbar">
+          <nav id="crumbs" class="crumbs" aria-label="Folder"></nav>
+          <div class="files-actions">
+            <label class="btn primary small upload-btn">Upload<input type="file" id="file-input" multiple hidden></label>
+            <button id="btn-new-folder" class="btn small" type="button">New folder</button>
+            <button id="btn-new-file" class="btn small" type="button">New file</button>
+            <button id="btn-refresh" class="btn small ghost" type="button">Refresh</button>
+          </div>
+        </div>
+        <div id="uploads" class="uploads"></div>
+        <div class="table-wrap">
+          <table class="table files-table">
+            <thead><tr><th>Name</th><th class="col-size">Size</th><th class="col-date">Changed</th><th></th></tr></thead>
+            <tbody id="file-rows"></tbody>
+          </table>
+        </div>
+        <p class="muted small files-note">Drop files here to upload them (up to 95 MB each). Deleted files go to the <b>trash</b> folder next to the server folder on the PC, so mistakes can be undone there.</p>
+      </div>
+    </section>
+
+    <!-- Backups (admin) -->
+    <section id="tab-backups" class="tab-panel" role="tabpanel" hidden>
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Backups</h2>
+            <p class="muted small">A backup is a zip of the world, plugins and player lists. It is safe to make one while people are playing.</p>
+          </div>
+          <button id="btn-backup" class="btn primary" type="button">Make a backup now</button>
+        </div>
+        <p id="backup-disk" class="muted small"></p>
+        <div class="table-wrap" id="backup-table">
+          <table class="table">
+            <thead><tr><th>Made</th><th>Size</th><th></th></tr></thead>
+            <tbody id="backup-rows"></tbody>
+          </table>
+        </div>
+        <p id="backup-empty" class="muted" hidden>No backups yet.</p>
+      </div>
+    </section>
+
+    <!-- Accounts (admin) -->
+    <section id="tab-accounts" class="tab-panel" role="tabpanel" hidden>
+      <div class="card">
+        <h2>Website accounts</h2>
+        <p class="muted small">Anyone who logs in with a new username gets a base account: they can see who is online and use the chat. Admins get the whole control panel.</p>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Name</th><th>Role</th><th class="col-date">Joined</th><th class="col-date">Last login</th><th></th></tr></thead>
+            <tbody id="account-rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings (admin) -->
+    <section id="tab-settings" class="tab-panel" role="tabpanel" hidden>
+      <div class="grid-2">
+        <div class="card">
+          <h2>Game settings</h2>
+          <p class="muted small">Saved to server.properties. They apply the next time the server starts (use Restart).</p>
+          <form id="props-form" autocomplete="off">
+            <div id="props-fields" class="fields"></div>
+            <button class="btn primary" type="submit" id="props-save">Save game settings</button>
+          </form>
+        </div>
+
+        <div class="settings-col">
+          <div class="card">
+            <h2>Server</h2>
+            <form id="settings-form" autocomplete="off">
+              <div class="fields">
+                <label class="field">
+                  <span>Server address shown to everyone</span>
+                  <input type="text" id="set-join" maxlength="100" placeholder="e.g. something.joinmc.link" spellcheck="false" autocapitalize="off">
+                  <small class="muted">Your playit.gg address, so people know where to join.</small>
+                </label>
+                <label class="field">
+                  <span>Max RAM for the server (MB)</span>
+                  <input type="number" id="set-max-ram" min="1024" step="512" required>
+                  <small class="muted" id="ram-hint"></small>
+                </label>
+                <label class="field">
+                  <span>Starting RAM (MB)</span>
+                  <input type="number" id="set-min-ram" min="512" step="512" required>
+                </label>
+                <label class="switch-row">
+                  <input type="checkbox" id="set-chat-game">
+                  <span>Show website chat in the game</span>
+                </label>
+                <label class="switch-row">
+                  <input type="checkbox" id="set-auto-restart">
+                  <span>Restart the server automatically if it crashes</span>
+                </label>
+                <label class="switch-row">
+                  <input type="checkbox" id="set-start-with-panel">
+                  <span>Start the server when the panel starts</span>
+                </label>
+              </div>
+              <button class="btn primary" type="submit">Save</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h2>Remote access</h2>
+            <div id="remote-info" class="remote-info"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Account dialog -->
+<dialog id="account-dialog" class="dialog">
+  <form method="dialog" class="dialog-head">
+    <h2>Your account</h2>
+    <button class="btn ghost small" value="close" type="submit">Close</button>
+  </form>
+  <p class="muted">Logged in as <b id="acct-name"></b> (<span id="acct-role"></span>).</p>
+  <form id="pw-form" autocomplete="on">
+    <input type="text" id="pw-user" autocomplete="username" hidden>
+    <div class="fields">
+      <label class="field">
+        <span>Current password</span>
+        <input type="password" id="pw-current" autocomplete="current-password" required>
+      </label>
+      <label class="field">
+        <span>New password (at least 8 characters)</span>
+        <input type="password" id="pw-next" autocomplete="new-password" minlength="8" required>
+      </label>
+    </div>
+    <button class="btn primary" type="submit">Change password</button>
+  </form>
+  <hr>
+  <button id="btn-logout" class="btn danger wide" type="button">Log out</button>
+</dialog>
+
+<!-- Text editor dialog -->
+<dialog id="editor-dialog" class="dialog editor-dialog">
+  <div class="dialog-head">
+    <h2 id="editor-title">File</h2>
+    <div class="editor-actions">
+      <button id="editor-save" class="btn primary small" type="button">Save</button>
+      <button id="editor-close" class="btn ghost small" type="button">Close</button>
+    </div>
+  </div>
+  <textarea id="editor-text" class="editor-text" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+</dialog>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
