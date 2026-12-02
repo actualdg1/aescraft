@@ -76,6 +76,7 @@ let pub = null; // what everyone sees
 let adm = null; // admin-only status
 let consoleSeq = 0;
 let chatSeq = 0;
+let chatDelRev = 0; // how many deletions this page has applied (the panel's counter)
 let pollTimer = null;
 let pollFailures = 0;
 let currentTab = 'chat';
@@ -271,7 +272,7 @@ $('#login-form').addEventListener('submit', async e => {
   const errEl = $('#login-error');
   errEl.textContent = '';
   if (!/^[A-Za-z0-9_]{3,16}$/.test(username)) {
-    errEl.textContent = 'Usernames are 3-16 letters, numbers or _ (no spaces).';
+    errEl.textContent = 'Names are 3-16 letters, numbers or _ (no spaces).';
     return;
   }
   if (!password) {
@@ -332,8 +333,10 @@ function startApp() {
   $('#app').hidden = false;
   consoleSeq = 0;
   chatSeq = 0;
+  chatDelRev = 0;
   consoleEl.textContent = '';
   chatEl.textContent = '';
+  chatMsgs = [];
   lastMsg = null;
   if (me) setRole(me.role);
   openTab(wantedTab);
@@ -343,6 +346,7 @@ function startApp() {
 function setRole(role) {
   if (document.body.dataset.role === role) return;
   document.body.dataset.role = role;
+  if (chatMsgs.length) rebuildChat(); // who may delete what changed
   openTab(role === 'admin' ? wantedTab : 'chat');
 }
 
@@ -350,7 +354,7 @@ async function poll() {
   clearTimeout(pollTimer);
   if (!store.token) return;
   try {
-    const d = await api('GET', `/api/poll?since=${consoleSeq}&chat=${chatSeq}`);
+    const d = await api('GET', `/api/poll?since=${consoleSeq}&chat=${chatSeq}&cdel=${chatDelRev}`);
     online = true;
     pollFailures = 0;
     $('#conn-warn').hidden = true;
@@ -361,10 +365,13 @@ async function poll() {
     pub.now = d.now;
     if (d.chat.reset) {
       chatEl.textContent = '';
+      chatMsgs = [];
       lastMsg = null;
     }
     appendChat(d.chat.messages);
+    if (d.chat.deleted && d.chat.deleted.length) removeChat(d.chat.deleted);
     chatSeq = d.chat.seq;
+    chatDelRev = d.chat.delRev || 0;
     if (d.console) {
       if (d.console.reset) consoleEl.textContent = '';
       appendLines(d.console.lines);
@@ -432,6 +439,7 @@ function render() {
   document.title = `${count ? `(${count}) ` : ''}AESCraft`;
 
   renderChatSide(state);
+  renderIpBar();
   if (admin) renderAdmin(state);
   renderBanners();
 }
@@ -442,9 +450,6 @@ function renderChatSide(state) {
   ps.dataset.state = pubState;
   ps.textContent =
     pubState === 'running' ? `Online${pub.version ? ` - Minecraft ${pub.version}` : ''}` : pubState === 'pcoff' ? 'Server PC is offline' : STATE_LABEL[pubState] || pubState;
-  const join = pub && pub.joinAddress;
-  $('#join-box').hidden = !join;
-  if (join) $('#join-address').textContent = join;
 
   const players = pub && pubState === 'running' ? pub.players : [];
   $('#pub-count').textContent = pubState === 'running' ? `${players.length}${pub.maxPlayers ? ` / ${pub.maxPlayers}` : ''}` : '';
@@ -651,15 +656,19 @@ $$('.chip[data-cmd]').forEach(chip => chip.addEventListener('click', () => sendC
 
 const chatEl = $('#chat-log');
 let lastMsg = null;
+let chatMsgs = []; // what the chat log shows, oldest first
+
+function showChatEmpty() {
+  if (chatEl.childElementCount) return;
+  const p = document.createElement('p');
+  p.className = 'chat-empty';
+  p.textContent = 'No messages yet. Say hi!';
+  chatEl.appendChild(p);
+}
 
 function appendChat(messages) {
   if (!messages || !messages.length) {
-    if (!chatEl.childElementCount) {
-      const p = document.createElement('p');
-      p.className = 'chat-empty';
-      p.textContent = 'No messages yet. Say hi!';
-      chatEl.appendChild(p);
-    }
+    showChatEmpty();
     return;
   }
   const empty = chatEl.querySelector('.chat-empty');
@@ -668,9 +677,62 @@ function appendChat(messages) {
   const frag = document.createDocumentFragment();
   for (const m of messages) frag.appendChild(renderMsg(m));
   chatEl.appendChild(frag);
-  while (chatEl.childElementCount > 400) chatEl.firstElementChild.remove();
+  chatMsgs.push(...messages);
+  if (chatMsgs.length > 400) {
+    chatMsgs.splice(0, chatMsgs.length - 400);
+    while (chatEl.childElementCount > 400) chatEl.firstElementChild.remove();
+  }
   if (stick) chatEl.scrollTop = chatEl.scrollHeight;
   else $('#chat-jump').hidden = false;
+}
+
+// Draw the whole log again, keeping the reader's place.
+function rebuildChat() {
+  const stick = nearBottom(chatEl);
+  const fromBottom = chatEl.scrollHeight - chatEl.scrollTop;
+  chatEl.textContent = '';
+  lastMsg = null;
+  const frag = document.createDocumentFragment();
+  for (const m of chatMsgs) frag.appendChild(renderMsg(m));
+  chatEl.appendChild(frag);
+  showChatEmpty();
+  chatEl.scrollTop = stick ? chatEl.scrollHeight : chatEl.scrollHeight - fromBottom;
+}
+
+function removeChat(ids) {
+  const gone = new Set(ids);
+  const before = chatMsgs.length;
+  chatMsgs = chatMsgs.filter(m => !gone.has(m.id));
+  if (chatMsgs.length !== before) rebuildChat();
+}
+
+function canDelete(m) {
+  if (!me) return false;
+  if (me.role === 'admin') return true;
+  return m.src === 'web' && String(m.from).toLowerCase() === me.name.toLowerCase();
+}
+
+const TRASH_SVG =
+  '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M6 1.5h4a1 1 0 0 1 1 1V3h3a.75.75 0 0 1 0 1.5h-.6l-.7 9.1A1.5 1.5 0 0 1 11.2 15H4.8a1.5 1.5 0 0 1-1.5-1.4l-.7-9.1H2A.75.75 0 0 1 2 3h3v-.5a1 1 0 0 1 1-1Zm-1.9 3 .7 9h6.4l.7-9H4.1Zm2.15 1.5c.4 0 .75.3.75.7v5.1a.75.75 0 0 1-1.5 0V6.7c0-.4.35-.7.75-.7Zm3.5 0c.4 0 .75.3.75.7v5.1a.75.75 0 0 1-1.5 0V6.7c0-.4.35-.7.75-.7Z"/></svg>';
+
+function deleteButton(m) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'msg-del';
+  b.title = 'Delete for everyone';
+  b.setAttribute('aria-label', 'Delete message');
+  b.innerHTML = TRASH_SVG;
+  b.addEventListener('click', async () => {
+    const what = m.src === 'event' ? 'this line' : m.text.length > 60 ? `"${m.text.slice(0, 60)}..."` : `"${m.text}"`;
+    if (!confirm(`Delete ${what} for everyone?`)) return;
+    try {
+      await api('POST', '/api/chat/delete', { id: m.id });
+      removeChat([m.id]);
+    } catch (e) {
+      toast(e.message, true);
+    }
+  });
+  return b;
 }
 
 function renderMsg(m) {
@@ -680,6 +742,7 @@ function renderMsg(m) {
     div.className = 'msg-event';
     div.textContent = `${m.from ? `${m.from} ` : ''}${m.text}`;
     div.title = new Date(m.t).toLocaleString();
+    if (canDelete(m)) div.appendChild(deleteButton(m));
     return div;
   }
   const cont = lastMsg && lastMsg.from === m.from && lastMsg.mc === m.mc && lastMsg.src === m.src && m.t - lastMsg.t < 120000;
@@ -712,6 +775,7 @@ function renderMsg(m) {
   text.textContent = m.text;
   body.append(top, text);
   div.append(headEl(m.from), body);
+  if (canDelete(m)) div.appendChild(deleteButton(m));
   return div;
 }
 
@@ -750,13 +814,51 @@ $('#chat-clear').addEventListener('click', () => {
   act(() => api('POST', '/api/chat/clear', {}), 'Chat cleared.');
 });
 
-$('#join-copy').addEventListener('click', () => {
-  const t = $('#join-address').textContent;
-  navigator.clipboard.writeText(t).then(
-    () => toast('Server address copied.'),
-    () => toast('Could not copy; select the address instead.', true)
-  );
-});
+// ============================================================ server IP bar (everyone)
+
+let ipKey = '';
+function renderIpBar() {
+  let ip = pub ? { main: pub.joinAddress || '', alt: pub.altJoinAddress || '' } : null;
+  if (!ip) {
+    try {
+      ip = JSON.parse(localStorage.getItem('aescraft.ip') || 'null'); // last known, while the server PC is off
+    } catch {}
+  }
+  const key = ip ? JSON.stringify(ip) : '';
+  if (key === ipKey) return;
+  ipKey = key;
+  if (pub) {
+    try {
+      localStorage.setItem('aescraft.ip', key);
+    } catch {}
+  }
+  const main = (ip && ip.main) || '';
+  const alt = (ip && ip.alt) || '';
+  $('#ip-bar').hidden = !main;
+  document.body.classList.toggle('has-ip', !!main);
+  $('#ip-main').textContent = main;
+  $('#ip-alt').textContent = alt;
+  $('#ip-alt-toggle').hidden = !alt;
+  if (!alt) showAltIp(false);
+}
+
+function showAltIp(show) {
+  $('#ip-alt-row').hidden = !show;
+  const t = $('#ip-alt-toggle');
+  t.setAttribute('aria-expanded', String(show));
+  t.textContent = show ? 'Hide the backup IP' : "Doesn't work? Try this IP";
+}
+$('#ip-alt-toggle').addEventListener('click', () => showAltIp($('#ip-alt-row').hidden));
+
+$$('[data-copy]').forEach(b =>
+  b.addEventListener('click', () => {
+    const t = $('#' + b.dataset.copy).textContent;
+    navigator.clipboard.writeText(t).then(
+      () => toast(`Copied ${t}`),
+      () => toast('Could not copy; select the IP instead.', true)
+    );
+  })
+);
 
 // ============================================================ players (admin)
 
@@ -1380,6 +1482,7 @@ async function loadSettings() {
     const [props, settings] = await Promise.all([api('GET', '/api/properties'), api('GET', '/api/settings')]);
     renderProps(props);
     $('#set-join').value = settings.joinAddress || '';
+    $('#set-join-alt').value = settings.altJoinAddress || '';
     $('#set-max-ram').value = settings.maxRamMB;
     $('#set-max-ram').max = Math.max(1024, settings.totalRamMB - 2048);
     $('#set-min-ram').value = settings.minRamMB;
@@ -1480,6 +1583,7 @@ $('#settings-form').addEventListener('submit', async e => {
   try {
     await api('POST', '/api/settings', {
       joinAddress: $('#set-join').value.trim(),
+      altJoinAddress: $('#set-join-alt').value.trim(),
       maxRamMB: $('#set-max-ram').value,
       minRamMB: $('#set-min-ram').value,
       chatToGame: $('#set-chat-game').checked,

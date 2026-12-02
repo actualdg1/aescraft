@@ -19,7 +19,7 @@
     <img src="logo.png" alt="AESCraft" class="login-logo" width="200" height="200">
     <p id="login-status" class="login-status muted"></p>
     <label class="field">
-      <span>Username</span>
+      <span>Name</span>
       <input type="text" id="login-user" name="username" autocomplete="username" maxlength="16" spellcheck="false" autocapitalize="off" required>
     </label>
     <label class="field">
@@ -43,7 +43,7 @@
     </div>
     <button type="submit" class="btn primary wide" id="login-btn">Log in</button>
     <p id="login-error" class="form-error" role="alert"></p>
-    <p class="muted small login-hint">New here? Pick a username and password and an account is made for you.</p>
+    <p class="muted small login-hint">New here? Pick a name and password and an account is made for you.</p>
   </form>
 </div>
 
@@ -65,6 +65,20 @@
     </div>
     <button id="btn-account" class="btn ghost small account-btn" type="button"><span id="me-name"></span></button>
   </header>
+
+  <div id="ip-bar" class="ip-bar" hidden>
+    <div class="ip-row">
+      <span class="ip-label">Server IP</span>
+      <code id="ip-main"></code>
+      <button class="btn tiny" type="button" data-copy="ip-main">Copy</button>
+    </div>
+    <button id="ip-alt-toggle" class="link-btn" type="button" aria-expanded="false" aria-controls="ip-alt-row">Doesn't work? Try this IP</button>
+    <div id="ip-alt-row" class="ip-row alt" hidden>
+      <span class="ip-label">Backup IP</span>
+      <code id="ip-alt"></code>
+      <button class="btn tiny" type="button" data-copy="ip-alt">Copy</button>
+    </div>
+  </div>
 
   <div id="banners"></div>
 
@@ -143,10 +157,6 @@
               <div class="server-name">AESCraft</div>
               <div id="pub-state" class="pub-state">Offline</div>
             </div>
-          </div>
-          <div id="join-box" class="join-box" hidden>
-            <div class="muted small">Server address</div>
-            <div class="join-row"><code id="join-address"></code><button id="join-copy" class="btn tiny" type="button">Copy</button></div>
           </div>
           <h2 class="online-title">Online now <span id="pub-count" class="count"></span></h2>
           <ul id="pub-players" class="name-list"></ul>
@@ -248,7 +258,7 @@
     <section id="tab-accounts" class="tab-panel" role="tabpanel" hidden>
       <div class="card">
         <h2>Website accounts</h2>
-        <p class="muted small">Anyone who logs in with a new username gets a base account: they can see who is online and use the chat. Admins get the whole control panel.</p>
+        <p class="muted small">Anyone who logs in with a new name gets a base account: they can see who is online and use the chat. Admins get the whole control panel.</p>
         <div class="table-wrap">
           <table class="table">
             <thead><tr><th>Name</th><th>In game</th><th>Role</th><th class="col-date">Joined</th><th class="col-date">Last login</th><th></th></tr></thead>
@@ -276,9 +286,13 @@
             <form id="settings-form" autocomplete="off">
               <div class="fields">
                 <label class="field">
-                  <span>Server address shown to everyone</span>
-                  <input type="text" id="set-join" maxlength="100" placeholder="e.g. something.joinmc.link" spellcheck="false" autocapitalize="off">
-                  <small class="muted">Your playit.gg address, so people know where to join.</small>
+                  <span>Server IP (shown at the top of the page)</span>
+                  <input type="text" id="set-join" maxlength="100" placeholder="e.g. aes.mc-dns.net" spellcheck="false" autocapitalize="off">
+                </label>
+                <label class="field">
+                  <span>Backup IP (shown after "Doesn't work? Try this IP")</span>
+                  <input type="text" id="set-join-alt" maxlength="100" placeholder="e.g. something.ply.gg" spellcheck="false" autocapitalize="off">
+                  <small class="muted">Leave it empty to hide that button.</small>
                 </label>
                 <label class="field">
                   <span>Max RAM for the server (MB)</span>
