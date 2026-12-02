@@ -729,6 +729,11 @@ $('#chat-form').addEventListener('submit', async e => {
   }
 });
 
+$('#chat-clear').addEventListener('click', () => {
+  if (!confirm('Delete every chat message for everyone? This cannot be undone.')) return;
+  act(() => api('POST', '/api/chat/clear', {}), 'Chat cleared.');
+});
+
 $('#join-copy').addEventListener('click', () => {
   const t = $('#join-address').textContent;
   navigator.clipboard.writeText(t).then(

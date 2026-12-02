@@ -500,7 +500,7 @@ body[data-role=admin] .chat-log { height: calc(100vh - 280px); }
 .crumbs .sep { color: var(--muted); }
 .files-card.dragging { outline: 2px dashed var(--accent); outline-offset: -6px; }
 .files-table td { padding: 7px 8px; }
-.files-table .name-cell { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.name-cell { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .file-link {
   appearance: none;
   background: none;
