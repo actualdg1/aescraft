@@ -71,7 +71,7 @@ const store = {
   },
 };
 
-let me = null; // { name, role }
+let me = null; // { name, mcName, role }
 let pub = null; // what everyone sees
 let adm = null; // admin-only status
 let consoleSeq = 0;
@@ -250,13 +250,15 @@ function enterCreateMode(username, firstAccount) {
   $('#create-extra').hidden = false;
   $('#setup-field').hidden = !firstAccount;
   $('#create-note').textContent =
-    `There is no account called "${username}" yet. Type the password again to create it.` +
+    `There is no account called "${username}" yet. Type the password again and your Minecraft username to create it.` +
     (firstAccount ? ' This is the very first account, so it becomes the admin and needs the setup code.' : '');
   $('#login-btn').textContent = 'Create account';
   $('#login-password').autocomplete = 'new-password';
   $('#login-confirm').value = '';
   $('#login-confirm').focus();
 }
+
+const MC_NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
 
 $('#login-user').addEventListener('input', () => {
   if (createMode) exitCreateMode();
@@ -285,6 +287,11 @@ $('#login-form').addEventListener('submit', async e => {
       errEl.textContent = "The two passwords don't match.";
       return;
     }
+    if (!MC_NAME_RE.test($('#login-mc').value.trim())) {
+      errEl.textContent = 'Type your Minecraft username (letters, numbers or _, no spaces).';
+      $('#login-mc').focus();
+      return;
+    }
   }
   const btn = $('#login-btn');
   btn.disabled = true;
@@ -293,6 +300,7 @@ $('#login-form').addEventListener('submit', async e => {
     const body = { username, password };
     if (createMode) {
       body.create = true;
+      body.mcName = $('#login-mc').value.trim();
       body.setupCode = $('#login-setup').value.trim();
     }
     const d = await api('POST', '/api/login', body);
@@ -301,10 +309,11 @@ $('#login-form').addEventListener('submit', async e => {
       return;
     }
     store.token = d.token;
-    me = { name: d.name, role: d.role };
+    me = { name: d.name, mcName: d.mcName || '', role: d.role };
     if (d.created) toast(d.role === 'admin' ? `Welcome, ${d.name}! You are the admin.` : `Account made. Welcome, ${d.name}!`);
     $('#login-password').value = '';
     $('#login-confirm').value = '';
+    $('#login-mc').value = '';
     $('#login-setup').value = '';
     exitCreateMode();
     startApp();
@@ -673,7 +682,7 @@ function renderMsg(m) {
     div.title = new Date(m.t).toLocaleString();
     return div;
   }
-  const cont = lastMsg && lastMsg.from === m.from && lastMsg.src === m.src && m.t - lastMsg.t < 120000;
+  const cont = lastMsg && lastMsg.from === m.from && lastMsg.mc === m.mc && lastMsg.src === m.src && m.t - lastMsg.t < 120000;
   lastMsg = m;
   const div = document.createElement('div');
   div.className = 'msg' + (cont ? ' cont' : '');
@@ -685,6 +694,13 @@ function renderMsg(m) {
   name.style.color = `hsl(${hue(m.from)} 70% 72%)`;
   name.textContent = m.from;
   top.appendChild(name);
+  if (m.src === 'web' && m.mc) {
+    const mc = document.createElement('span');
+    mc.className = 'msg-mc';
+    mc.textContent = `(${m.mc})`;
+    mc.title = 'Minecraft username';
+    top.appendChild(mc);
+  }
   if (m.src === 'game') top.appendChild(badge('In game', 'game'));
   else if (m.role === 'admin') top.appendChild(badge('Admin', 'admin'));
   const time = document.createElement('span');
@@ -1263,6 +1279,12 @@ async function loadAccounts() {
       cell.appendChild(you);
     }
     nameTd.appendChild(cell);
+    const mcTd = document.createElement('td');
+    if (u.mcName) mcTd.textContent = u.mcName;
+    else {
+      mcTd.className = 'muted';
+      mcTd.textContent = 'not set';
+    }
     const roleTd = document.createElement('td');
     roleTd.appendChild(badge(u.role === 'admin' ? 'Admin' : 'Base', u.role === 'admin' ? 'admin' : ''));
     const joined = document.createElement('td');
@@ -1286,6 +1308,19 @@ async function loadAccounts() {
           toast('Done.');
           loadAccounts();
           poll();
+        } catch (e) {
+          toast(e.message, true);
+        }
+      })
+    );
+    actions.appendChild(
+      smallBtn('Set in-game name', '', async () => {
+        const v = prompt(`Minecraft username for ${u.name}:`, u.mcName || '');
+        if (v === null) return;
+        try {
+          await api('POST', '/api/accounts/mcname', { name: u.name, mcName: v.trim() });
+          toast(`In-game name set for ${u.name}.`);
+          loadAccounts();
         } catch (e) {
           toast(e.message, true);
         }
@@ -1316,7 +1351,7 @@ async function loadAccounts() {
           }
         })
       );
-    tr.append(nameTd, roleTd, joined, last, actions);
+    tr.append(nameTd, mcTd, roleTd, joined, last, actions);
     rows.appendChild(tr);
   }
 }
@@ -1512,7 +1547,24 @@ $('#btn-account').addEventListener('click', () => {
   $('#acct-name').textContent = me.name;
   $('#acct-role').textContent = me.role === 'admin' ? 'admin' : 'base account';
   $('#pw-user').value = me.name;
+  $('#mc-name').value = me.mcName || '';
   accountDialog.showModal();
+});
+$('#mc-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const v = $('#mc-name').value.trim();
+  if (!MC_NAME_RE.test(v)) {
+    toast('Minecraft usernames are 1-16 letters, numbers or _ (no spaces).', true);
+    return;
+  }
+  try {
+    const d = await api('POST', '/api/me/mcname', { mcName: v });
+    me.mcName = d.mcName;
+    toast('In-game name saved.');
+    accountDialog.close();
+  } catch (err) {
+    toast(err.message, true);
+  }
 });
 $('#pw-form').addEventListener('submit', async e => {
   e.preventDefault();

@@ -32,6 +32,10 @@
         <span>Type the password again</span>
         <input type="password" id="login-confirm" autocomplete="new-password">
       </label>
+      <label class="field">
+        <span>Minecraft username (your in-game name)</span>
+        <input type="text" id="login-mc" maxlength="16" autocomplete="off" spellcheck="false" autocapitalize="off">
+      </label>
       <label class="field" id="setup-field" hidden>
         <span>Setup code (in SETUP-CODE.txt on the server PC)</span>
         <input type="text" id="login-setup" autocomplete="off" spellcheck="false" autocapitalize="off">
@@ -247,7 +251,7 @@
         <p class="muted small">Anyone who logs in with a new username gets a base account: they can see who is online and use the chat. Admins get the whole control panel.</p>
         <div class="table-wrap">
           <table class="table">
-            <thead><tr><th>Name</th><th>Role</th><th class="col-date">Joined</th><th class="col-date">Last login</th><th></th></tr></thead>
+            <thead><tr><th>Name</th><th>In game</th><th>Role</th><th class="col-date">Joined</th><th class="col-date">Last login</th><th></th></tr></thead>
             <tbody id="account-rows"></tbody>
           </table>
         </div>
@@ -319,6 +323,16 @@
     <button class="btn ghost small" value="close" type="submit">Close</button>
   </form>
   <p class="muted">Logged in as <b id="acct-name"></b> (<span id="acct-role"></span>).</p>
+  <form id="mc-form" autocomplete="off">
+    <div class="fields">
+      <label class="field">
+        <span>Minecraft username (your in-game name)</span>
+        <input type="text" id="mc-name" maxlength="16" spellcheck="false" autocapitalize="off" required>
+      </label>
+    </div>
+    <button class="btn" type="submit">Save in-game name</button>
+  </form>
+  <hr>
   <form id="pw-form" autocomplete="on">
     <input type="text" id="pw-user" autocomplete="username" hidden>
     <div class="fields">
