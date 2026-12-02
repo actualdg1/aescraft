@@ -77,6 +77,16 @@ let adm = null; // admin-only status
 let consoleSeq = 0;
 let chatSeq = 0;
 let chatDelRev = 0; // how many deletions this page has applied (the panel's counter)
+// private messages
+let dmSeq = 0;
+let dmDelRev = 0;
+let dmMsgs = []; // every private message this account sent or got, oldest first
+let dmRead = {}; // other account (lower case) -> id of the last message read
+let people = []; // [{ name, mcName, role }] every account
+let peopleRev = '';
+let webOnline = []; // account names with the website open
+let convo = ''; // '' = general chat, otherwise the other account's name in lower case
+const startedConvos = new Map(); // conversations opened that have no messages yet: lower -> name
 let pollTimer = null;
 let pollFailures = 0;
 let currentTab = 'chat';
@@ -334,6 +344,14 @@ function startApp() {
   consoleSeq = 0;
   chatSeq = 0;
   chatDelRev = 0;
+  dmSeq = 0;
+  dmDelRev = 0;
+  dmMsgs = [];
+  dmRead = {};
+  people = [];
+  peopleRev = '';
+  startedConvos.clear();
+  openConvo('');
   consoleEl.textContent = '';
   chatEl.textContent = '';
   chatMsgs = [];
@@ -354,7 +372,10 @@ async function poll() {
   clearTimeout(pollTimer);
   if (!store.token) return;
   try {
-    const d = await api('GET', `/api/poll?since=${consoleSeq}&chat=${chatSeq}&cdel=${chatDelRev}`);
+    const d = await api(
+      'GET',
+      `/api/poll?since=${consoleSeq}&chat=${chatSeq}&cdel=${chatDelRev}&dm=${dmSeq}&ddel=${dmDelRev}&urev=${peopleRev}`
+    );
     online = true;
     pollFailures = 0;
     $('#conn-warn').hidden = true;
@@ -372,6 +393,12 @@ async function poll() {
     if (d.chat.deleted && d.chat.deleted.length) removeChat(d.chat.deleted);
     chatSeq = d.chat.seq;
     chatDelRev = d.chat.delRev || 0;
+    if (d.users) {
+      people = d.users.list;
+      peopleRev = d.users.rev;
+    }
+    webOnline = d.web || [];
+    handleDms(d.dm);
     if (d.console) {
       if (d.console.reset) consoleEl.textContent = '';
       appendLines(d.console.lines);
@@ -394,7 +421,10 @@ async function poll() {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && store.token && !$('#app').hidden) poll();
+  if (!document.hidden && store.token && !$('#app').hidden) {
+    poll();
+    markConvoRead();
+  }
 });
 
 // ============================================================ tabs
@@ -408,7 +438,10 @@ function openTab(name) {
   $$('.tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
   $$('.tab-panel').forEach(p => (p.hidden = p.id !== `tab-${name}`));
   if (name === 'console') consoleEl.scrollTop = consoleEl.scrollHeight;
-  if (name === 'chat') chatEl.scrollTop = chatEl.scrollHeight;
+  if (name === 'chat') {
+    chatEl.scrollTop = chatEl.scrollHeight;
+    if (convo) markConvoRead();
+  }
   const admin = document.body.dataset.role === 'admin';
   if (admin && name === 'players') loadLists();
   if (admin && name === 'files') loadFiles();
@@ -436,15 +469,18 @@ function render() {
   pill.dataset.state = state;
   $('#state-text').textContent = (admin ? ADMIN_STATE_LABEL : STATE_LABEL)[state] || state;
   const count = pub && pub.state === 'running' ? pub.players.length : 0;
-  document.title = `${count ? `(${count}) ` : ''}AESCraft`;
+  const unread = totalUnread();
+  document.title = unread ? `(${unread} new) AESCraft` : `${count ? `(${count}) ` : ''}AESCraft`;
+  $('#dm-unread').textContent = unread || '';
+  $('#tab-chat-count').textContent = unread || '';
 
-  renderChatSide(state);
+  renderOnlinePanel();
   renderIpBar();
   if (admin) renderAdmin(state);
   renderBanners();
 }
 
-function renderChatSide(state) {
+function renderOnlinePanel() {
   const pubState = !online ? 'pcoff' : pub ? pub.state : 'stopped';
   const ps = $('#pub-state');
   ps.dataset.state = pubState;
@@ -453,22 +489,60 @@ function renderChatSide(state) {
 
   const players = pub && pubState === 'running' ? pub.players : [];
   $('#pub-count').textContent = pubState === 'running' ? `${players.length}${pub.maxPlayers ? ` / ${pub.maxPlayers}` : ''}` : '';
-  const key = `${pubState}|${players.join(',')}`;
+  $('#online-count').textContent = players.length || '';
+  const web = online ? webOnline : [];
+  $('#web-count').textContent = web.length || '';
+  setChatPlaceholder();
+
+  const key = `${pubState}|${players.join(',')}|${web.join(',')}|${peopleRev}|${me ? me.name : ''}`;
+  const panel = $('#online-panel');
+  if (panel.dataset.key === key) return;
+  panel.dataset.key = key;
+
   const ul = $('#pub-players');
-  if (ul.dataset.key === key) return;
-  ul.dataset.key = key;
   ul.textContent = '';
   if (pubState !== 'running') ul.appendChild(emptyRow('The server is offline.'));
   else if (!players.length) ul.appendChild(emptyRow('Nobody is playing right now.'));
   for (const name of players) {
-    const li = document.createElement('li');
-    const n = document.createElement('span');
-    n.className = 'name';
-    n.textContent = name;
-    li.append(headEl(name), n);
-    ul.appendChild(li);
+    const acct = people.find(p => p.mcName && lc(p.mcName) === lc(name));
+    ul.appendChild(personRow(name, acct && acct.name !== name ? acct.name : '', acct ? acct.name : ''));
   }
-  $('#chat-input').placeholder = online ? 'Say something...' : 'The server PC is offline';
+
+  const wl = $('#web-users');
+  wl.textContent = '';
+  if (!web.length) wl.appendChild(emptyRow(online ? 'Nobody else is here.' : 'The server PC is offline.'));
+  for (const name of web) {
+    const p = people.find(x => lc(x.name) === lc(name));
+    wl.appendChild(personRow(name, p && p.mcName ? p.mcName : '', name));
+  }
+}
+
+// A name in the Online panel; clicking it opens a private conversation with that account.
+function personRow(name, sub, account) {
+  const li = document.createElement('li');
+  const isMe = me && account && lc(account) === lc(me.name);
+  const inner = document.createElement(account && !isMe ? 'button' : 'div');
+  inner.className = 'person';
+  if (account && !isMe) {
+    inner.type = 'button';
+    inner.title = `Send ${account} a private message`;
+    inner.addEventListener('click', () => openConvo(lc(account)));
+  }
+  const text = document.createElement('span');
+  text.className = 'person-text';
+  const n = document.createElement('span');
+  n.className = 'name';
+  n.textContent = name;
+  text.appendChild(n);
+  if (sub || isMe) {
+    const s = document.createElement('span');
+    s.className = 'person-sub';
+    s.textContent = [sub, isMe ? 'you' : ''].filter(Boolean).join(' - ');
+    text.appendChild(s);
+  }
+  inner.append(headEl(name), text);
+  li.appendChild(inner);
+  return li;
 }
 
 function renderAdmin(state) {
@@ -800,13 +874,313 @@ $('#chat-form').addEventListener('submit', async e => {
   const text = input.value.trim();
   if (!text) return;
   try {
-    await api('POST', '/api/chat', { text });
-    input.value = '';
-    chatEl.scrollTop = chatEl.scrollHeight;
+    if (convo) {
+      await api('POST', '/api/dm/send', { to: nameOf(convo), text });
+      input.value = '';
+      dmEl.scrollTop = dmEl.scrollHeight;
+      startedConvos.delete(convo);
+    } else {
+      await api('POST', '/api/chat', { text });
+      input.value = '';
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
     poll();
   } catch (err) {
     toast(err.message, true);
   }
+});
+
+// ============================================================ private messages (everyone)
+
+const dmEl = $('#dm-log');
+const lc = v => String(v || '').toLowerCase();
+const peerOf = m => (me && lc(m.from) === lc(me.name) ? lc(m.to) : lc(m.from));
+
+function nameOf(lower) {
+  const p = people.find(x => lc(x.name) === lower);
+  if (p) return p.name;
+  const m = dmMsgs.find(x => lc(x.from) === lower || lc(x.to) === lower);
+  if (m) return lc(m.from) === lower ? m.from : m.to;
+  return startedConvos.get(lower) || lower;
+}
+function mcOf(lower) {
+  const p = people.find(x => lc(x.name) === lower);
+  return p ? p.mcName : '';
+}
+function unreadWith(lower) {
+  const last = dmRead[lower] || 0;
+  return dmMsgs.filter(m => lc(m.from) === lower && m.id > last).length;
+}
+function totalUnread() {
+  if (!me) return 0;
+  const mine = lc(me.name);
+  return dmMsgs.filter(m => lc(m.from) !== mine && m.id > (dmRead[lc(m.from)] || 0)).length;
+}
+
+function handleDms(x) {
+  if (!x) return;
+  if (x.reset) dmMsgs = [];
+  const fresh = x.messages || [];
+  const touched = new Set(fresh.map(peerOf));
+  dmMsgs.push(...fresh);
+  if (x.deleted && x.deleted.length) {
+    const gone = new Set(x.deleted);
+    for (const m of dmMsgs) if (gone.has(m.id)) touched.add(peerOf(m));
+    dmMsgs = dmMsgs.filter(m => !gone.has(m.id));
+  }
+  dmRead = x.read || {};
+  const firstSeen = dmSeq === 0;
+  dmSeq = x.seq;
+  dmDelRev = x.delRev || 0;
+  for (const p of touched) startedConvos.delete(p);
+  if (!firstSeen && !x.reset) notifyDms(fresh);
+  if (convo && (x.reset || touched.has(convo))) renderDmLog();
+  renderConvos();
+  markConvoRead();
+}
+
+function notifyDms(fresh) {
+  const incoming = fresh.filter(m => peerOf(m) === lc(m.from));
+  const last = incoming[incoming.length - 1];
+  if (!last) return;
+  const looking = convo === lc(last.from) && currentTab === 'chat' && !document.hidden;
+  if (!looking) toast(`Message from ${last.from}: ${last.text.length > 80 ? last.text.slice(0, 80) + '...' : last.text}`);
+}
+
+// Tell the panel the open conversation has been read.
+function markConvoRead() {
+  if (!convo || document.hidden || currentTab !== 'chat' || $('#app').hidden) return;
+  const fromThem = dmMsgs.filter(m => lc(m.from) === convo);
+  const last = fromThem[fromThem.length - 1];
+  if (!last || last.id <= (dmRead[convo] || 0)) return;
+  dmRead[convo] = last.id;
+  renderConvos();
+  render();
+  api('POST', '/api/dm/read', { with: nameOf(convo), id: last.id }).catch(() => {});
+}
+
+function openConvo(lower) {
+  convo = lower || '';
+  if (convo && !dmMsgs.some(m => peerOf(m) === convo)) startedConvos.set(convo, nameOf(convo));
+  chatEl.hidden = !!convo;
+  dmEl.hidden = !convo;
+  $('#chat-jump').hidden = true;
+  $('#chat-clear').hidden = !!convo;
+  const input = $('#chat-input');
+  input.maxLength = convo ? 500 : 256;
+  if (convo) {
+    const mc = mcOf(convo);
+    $('#chat-title').textContent = nameOf(convo) + (mc ? ` (${mc})` : '');
+    $('#chat-sub').textContent = 'Private - only the two of you can see these messages';
+    dmEl.dataset.peer = '';
+    renderDmLog();
+  } else {
+    $('#chat-title').textContent = 'General chat';
+    $('#chat-sub').textContent = 'Everyone on the website and in the game';
+    chatEl.scrollTop = chatEl.scrollHeight;
+  }
+  setChatPlaceholder();
+  renderConvos();
+  closePanels();
+  markConvoRead();
+  if (convo && currentTab !== 'chat' && document.body.dataset.role === 'admin') openTab('chat');
+  // after a dialog that opened this has closed
+  if (matchMedia('(hover: hover)').matches && !$('#app').hidden) setTimeout(() => input.focus(), 0);
+}
+
+function setChatPlaceholder() {
+  $('#chat-input').placeholder = !online ? 'The server PC is offline' : convo ? `Message ${nameOf(convo)}...` : 'Say something...';
+}
+
+function renderDmLog() {
+  if (!convo) return;
+  const switched = dmEl.dataset.peer !== convo;
+  const stick = switched || nearBottom(dmEl);
+  const fromBottom = dmEl.scrollHeight - dmEl.scrollTop;
+  dmEl.dataset.peer = convo;
+  dmEl.textContent = '';
+  const list = dmMsgs.filter(m => peerOf(m) === convo);
+  if (!list.length) {
+    const p = document.createElement('p');
+    p.className = 'chat-empty';
+    p.textContent = `This is the start of your private messages with ${nameOf(convo)}.`;
+    dmEl.appendChild(p);
+  }
+  let prev = null;
+  const frag = document.createDocumentFragment();
+  for (const m of list) {
+    frag.appendChild(renderDm(m, prev));
+    prev = m;
+  }
+  dmEl.appendChild(frag);
+  dmEl.scrollTop = stick ? dmEl.scrollHeight : dmEl.scrollHeight - fromBottom;
+}
+
+function renderDm(m, prev) {
+  const cont = prev && prev.from === m.from && m.t - prev.t < 120000;
+  const div = document.createElement('div');
+  div.className = 'msg' + (cont ? ' cont' : '');
+  const body = document.createElement('div');
+  const top = document.createElement('div');
+  top.className = 'msg-top';
+  const name = document.createElement('span');
+  name.className = 'msg-name';
+  name.style.color = `hsl(${hue(m.from)} 70% 72%)`;
+  name.textContent = m.from;
+  top.appendChild(name);
+  const mc = mcOf(lc(m.from));
+  if (mc) {
+    const s = document.createElement('span');
+    s.className = 'msg-mc';
+    s.textContent = `(${mc})`;
+    s.title = 'Minecraft username';
+    top.appendChild(s);
+  }
+  const time = document.createElement('span');
+  time.className = 'msg-time';
+  time.textContent = new Date(m.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  time.title = new Date(m.t).toLocaleString();
+  top.appendChild(time);
+  const text = document.createElement('div');
+  text.className = 'msg-text';
+  text.textContent = m.text;
+  body.append(top, text);
+  div.append(headEl(m.from), body);
+  if (me && lc(m.from) === lc(me.name)) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'msg-del';
+    b.title = 'Delete for both of you';
+    b.setAttribute('aria-label', 'Delete message');
+    b.innerHTML = TRASH_SVG;
+    b.addEventListener('click', async () => {
+      const what = m.text.length > 60 ? `"${m.text.slice(0, 60)}..."` : `"${m.text}"`;
+      if (!confirm(`Delete ${what} for both of you?`)) return;
+      try {
+        await api('POST', '/api/dm/delete', { id: m.id });
+        dmMsgs = dmMsgs.filter(x => x.id !== m.id);
+        renderDmLog();
+        renderConvos();
+      } catch (e) {
+        toast(e.message, true);
+      }
+    });
+    div.appendChild(b);
+  }
+  return div;
+}
+
+// Left panel: general chat, then each conversation, newest first.
+function renderConvos() {
+  const latest = new Map();
+  for (const m of dmMsgs) latest.set(peerOf(m), m);
+  const items = [...latest.entries()].map(([lower, m]) => ({ lower, m, t: m.t }));
+  for (const [lower] of startedConvos) if (!latest.has(lower)) items.push({ lower, m: null, t: Infinity });
+  items.sort((a, b) => b.t - a.t);
+  const key = JSON.stringify([convo, peopleRev, me && me.name, items.map(i => [i.lower, i.m && i.m.id, unreadWith(i.lower)])]);
+  const ul = $('#convo-list');
+  if (ul.dataset.key === key) return;
+  ul.dataset.key = key;
+  ul.textContent = '';
+
+  const general = document.createElement('li');
+  general.appendChild(convoButton('', 'General chat', 'Everyone', 0));
+  ul.appendChild(general);
+  const sep = document.createElement('li');
+  sep.className = 'convo-sep';
+  sep.textContent = 'Private messages';
+  ul.appendChild(sep);
+  if (!items.length) {
+    const li = document.createElement('li');
+    li.className = 'convo-empty';
+    li.textContent = 'No private messages yet. Press New message or click a name in the Online list.';
+    ul.appendChild(li);
+  }
+  for (const i of items) {
+    const li = document.createElement('li');
+    const preview = !i.m ? 'New conversation' : `${lc(i.m.from) === lc(me.name) ? 'You: ' : ''}${i.m.text}`;
+    li.appendChild(convoButton(i.lower, nameOf(i.lower), preview, unreadWith(i.lower)));
+    ul.appendChild(li);
+  }
+}
+
+function convoButton(lower, name, preview, unread) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'convo' + (unread ? ' unread' : '');
+  b.setAttribute('aria-current', String(convo === lower));
+  if (lower) b.appendChild(headEl(name));
+  else {
+    const ico = document.createElement('span');
+    ico.className = 'general-ico';
+    ico.textContent = '#';
+    b.appendChild(ico);
+  }
+  const text = document.createElement('span');
+  text.className = 'convo-text';
+  const n = document.createElement('span');
+  n.className = 'convo-name';
+  n.textContent = name;
+  const p = document.createElement('span');
+  p.className = 'convo-preview';
+  p.textContent = preview;
+  text.append(n, p);
+  b.appendChild(text);
+  if (unread) {
+    const c = document.createElement('span');
+    c.className = 'count unread';
+    c.textContent = unread;
+    b.appendChild(c);
+  }
+  b.addEventListener('click', () => openConvo(lower));
+  return b;
+}
+
+// New message: pick anyone with an account.
+const dmDialog = $('#dm-dialog');
+function renderPeople() {
+  const q = lc($('#dm-search').value.trim());
+  const ul = $('#dm-people');
+  ul.textContent = '';
+  const others = people.filter(p => !me || lc(p.name) !== lc(me.name));
+  const list = others.filter(p => !q || lc(p.name).includes(q) || lc(p.mcName).includes(q));
+  if (!list.length) ul.appendChild(emptyRow(others.length ? 'Nobody matches that.' : 'Nobody else has an account yet.'));
+  for (const p of list) {
+    const li = personRow(p.name, p.mcName, p.name);
+    li.firstElementChild.addEventListener('click', () => dmDialog.close());
+    ul.appendChild(li);
+  }
+}
+$('#dm-new').addEventListener('click', () => {
+  $('#dm-search').value = '';
+  renderPeople();
+  dmDialog.showModal();
+  $('#dm-search').focus();
+});
+$('#dm-search').addEventListener('input', renderPeople);
+$('#dm-search').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  const first = $('#dm-people button.person');
+  if (first) first.click();
+});
+
+// Side panels slide in as drawers on narrow screens.
+function openPanel(id) {
+  closePanels();
+  $('#' + id).classList.add('open');
+  $('#panel-backdrop').hidden = false;
+}
+function closePanels() {
+  $$('.side-panel.open').forEach(p => p.classList.remove('open'));
+  $('#panel-backdrop').hidden = true;
+}
+$('#open-dm-panel').addEventListener('click', () => openPanel('dm-panel'));
+$('#open-online-panel').addEventListener('click', () => openPanel('online-panel'));
+$('#panel-backdrop').addEventListener('click', closePanels);
+$$('[data-close-panel]').forEach(b => b.addEventListener('click', closePanels));
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closePanels();
 });
 
 $('#chat-clear').addEventListener('click', () => {

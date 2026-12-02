@@ -84,7 +84,7 @@
 
   <nav class="tabs admin-only" role="tablist">
     <button class="tab" role="tab" data-tab="console">Console</button>
-    <button class="tab" role="tab" data-tab="chat">Chat</button>
+    <button class="tab" role="tab" data-tab="chat">Chat <span id="tab-chat-count" class="count unread"></span></button>
     <button class="tab" role="tab" data-tab="players">Players <span id="tab-player-count" class="count"></span></button>
     <button class="tab" role="tab" data-tab="files">Files</button>
     <button class="tab" role="tab" data-tab="backups">Backups</button>
@@ -150,19 +150,26 @@
     <!-- Chat (everyone) -->
     <section id="tab-chat" class="tab-panel" role="tabpanel" hidden>
       <div class="chat-layout">
-        <aside class="card online-card">
-          <div class="server-head">
-            <img src="logo.png" alt="" width="56" height="56">
-            <div>
-              <div class="server-name">AESCraft</div>
-              <div id="pub-state" class="pub-state">Offline</div>
-            </div>
+        <aside id="dm-panel" class="card side-panel dm-panel" aria-label="Messages">
+          <div class="side-head">
+            <h2>Messages</h2>
+            <button id="dm-new" class="btn tiny" type="button">New message</button>
+            <button class="btn ghost small side-close" type="button" data-close-panel>Close</button>
           </div>
-          <h2 class="online-title">Online now <span id="pub-count" class="count"></span></h2>
-          <ul id="pub-players" class="name-list"></ul>
+          <ul id="convo-list" class="convo-list"></ul>
         </aside>
+
         <div class="card chat-card">
+          <div class="chat-head">
+            <button id="open-dm-panel" class="btn ghost small panel-toggle" type="button">Messages <span id="dm-unread" class="count unread"></span></button>
+            <div class="chat-title">
+              <span id="chat-title">General chat</span>
+              <span id="chat-sub" class="muted small">Everyone on the website and in the game</span>
+            </div>
+            <button id="open-online-panel" class="btn ghost small panel-toggle" type="button">Online <span id="online-count" class="count"></span></button>
+          </div>
           <div id="chat-log" class="chat-log" role="log" aria-live="polite"></div>
+          <div id="dm-log" class="chat-log" role="log" aria-live="polite" hidden></div>
           <button id="chat-jump" class="jump-bottom chat-jump" type="button" hidden>New messages</button>
           <form id="chat-form" class="chat-form" autocomplete="off">
             <input id="chat-input" type="text" maxlength="256" placeholder="Say something..." enterkeyhint="send">
@@ -170,7 +177,26 @@
             <button type="button" id="chat-clear" class="btn ghost small admin-only" title="Delete every chat message">Clear</button>
           </form>
         </div>
+
+        <aside id="online-panel" class="card side-panel online-panel" aria-label="Online now">
+          <div class="side-head">
+            <div class="server-head">
+              <img src="logo.png" alt="" width="44" height="44">
+              <div>
+                <div class="server-name">AESCraft</div>
+                <div id="pub-state" class="pub-state">Offline</div>
+              </div>
+            </div>
+            <button class="btn ghost small side-close" type="button" data-close-panel>Close</button>
+          </div>
+          <h2 class="online-title">In game <span id="pub-count" class="count"></span></h2>
+          <ul id="pub-players" class="name-list"></ul>
+          <h2 class="online-title">On the website <span id="web-count" class="count"></span></h2>
+          <ul id="web-users" class="name-list"></ul>
+          <p class="muted small side-hint">Click a name to send them a private message.</p>
+        </aside>
       </div>
+      <div id="panel-backdrop" class="panel-backdrop" hidden></div>
     </section>
 
     <!-- Players (admin) -->
@@ -363,6 +389,16 @@
   </form>
   <hr>
   <button id="btn-logout" class="btn danger wide" type="button">Log out</button>
+</dialog>
+
+<!-- New private message -->
+<dialog id="dm-dialog" class="dialog">
+  <form method="dialog" class="dialog-head">
+    <h2>New message</h2>
+    <button class="btn ghost small" value="close" type="submit">Close</button>
+  </form>
+  <input type="text" id="dm-search" class="wide-input" placeholder="Search names" autocomplete="off" spellcheck="false" autocapitalize="off">
+  <ul id="dm-people" class="name-list people-list"></ul>
 </dialog>
 
 <!-- Text editor dialog -->
